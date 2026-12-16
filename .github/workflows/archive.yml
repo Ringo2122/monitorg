@@ -1,8 +1,6 @@
 name: Архив площадок за год
 
 on:
-  schedule:
-    - cron: '30 20 * * *'    # 23:30 по Минску
   workflow_dispatch:
     inputs:
       minutes:
