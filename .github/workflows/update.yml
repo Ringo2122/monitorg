@@ -62,6 +62,14 @@ jobs:
           SB_TOKEN: ${{ secrets.SB_TOKEN }}
         run: ruby app/gate.rb
 
+      - name: Сигнал о сбое проверки расписания
+        if: failure() && steps.g.outcome == 'failure'
+        continue-on-error: true
+        env:
+          ALERT_TG_TOKEN: ${{ secrets.ALERT_TG_TOKEN }}
+          ALERT_TG_CHAT: ${{ secrets.ALERT_TG_CHAT }}
+        run: ruby app/alert.rb --event "не удалось проверить расписание запуска, сборка не началась"
+
   update:
     needs: gate
     permissions:
