@@ -118,6 +118,7 @@ jobs:
         run: bash tools/kf_tunnel.sh
 
       - name: Обход площадок
+        id: crawl
         if: env.COLLECT == 'true' || env.RESULTS == 'true'
         shell: bash
         run: |
@@ -126,12 +127,14 @@ jobs:
           ruby app/update.rb 2>&1 | tee tmp/update.log
           exit ${PIPESTATUS[0]}
 
-      - name: Рыночный ориентир (Kufar)
+      - name: Рыночный ориентир (Kufar и Realt.by)
+        id: market
         if: env.COLLECT == 'true'
         continue-on-error: true
         run: ruby app/market.rb && ruby app/market_realty.rb
 
       - name: Сохранить память
+        id: memory
         if: env.COLLECT == 'true' || env.RESULTS == 'true'
         run: |
           git config user.name "monitorg-bot"
@@ -141,9 +144,11 @@ jobs:
           git push || (git pull --rebase --autostash -q && git push)
 
       - name: Сборка сайта
+        id: generate
         run: ruby app/build.rb
 
       - name: Выкладка на hoster.by и копия для GitHub Pages
+        id: hosting
         env:
           HOSTER_SSH_KEY: ${{ secrets.HOSTER_SSH_KEY }}
           HOSTER_KNOWN_HOSTS: ${{ secrets.HOSTER_KNOWN_HOSTS }}
@@ -170,16 +175,22 @@ jobs:
         run: ruby app/alert.rb --event "резервная копия сайта на GitHub Pages не выложилась (основной сайт на hoster.by обновлён, это не авария)" --every 48 --key pages-backup
 
       - name: Отчёт и копия каталога — в админку
+        id: sync
         if: always()
-        continue-on-error: true
         env:
+          MARKET_OUTCOME: ${{ steps.market.outcome }}
+          FAILED_STAGE: ${{ steps.crawl.outcome == 'failure' && 'обход площадок' || steps.memory.outcome == 'failure' && 'сохранение данных' || steps.generate.outcome == 'failure' && 'сборка сайта' || steps.hosting.outcome == 'failure' && 'выкладка на хостинг' || '' }}
           JOB_OK: ${{ job.status == 'success' }}
         run: ruby app/sync.rb
 
       - name: Сигнал о сбое — в Telegram
-        if: failure()
+        if: always() && (failure() || steps.market.outcome == 'failure')
         continue-on-error: true
         env:
           ALERT_TG_TOKEN: ${{ secrets.ALERT_TG_TOKEN }}
           ALERT_TG_CHAT: ${{ secrets.ALERT_TG_CHAT }}
-        run: ruby app/alert.rb --event "прогон робота упал (${{ needs.gate.outputs.collect == 'true' && 'обход площадок' || needs.gate.outputs.results == 'true' && 'проверка итогов' || 'сборка сайта' }})"
+          STAGE: ${{ steps.crawl.outcome == 'failure' && 'обход площадок' || steps.memory.outcome == 'failure' && 'сохранение данных' || steps.generate.outcome == 'failure' && 'сборка сайта' || steps.hosting.outcome == 'failure' && 'выкладка на хостинг' || steps.sync.outcome == 'failure' && 'синхронизация админки Supabase' || failure() && 'подготовка или резервная копия' || '' }}
+          MARKET_FAILED: ${{ steps.market.outcome == 'failure' }}
+        run: |
+          if [ "$MARKET_FAILED" = true ]; then ruby app/alert.rb --event "не завершён расчёт рыночных цен (Kufar / Realt.by)"; fi
+          if [ -n "$STAGE" ]; then ruby app/alert.rb --event "ошибка на этапе — $STAGE"; fi
