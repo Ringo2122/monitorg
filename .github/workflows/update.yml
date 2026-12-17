@@ -189,7 +189,7 @@ jobs:
         env:
           ALERT_TG_TOKEN: ${{ secrets.ALERT_TG_TOKEN }}
           ALERT_TG_CHAT: ${{ secrets.ALERT_TG_CHAT }}
-          STAGE: ${{ steps.crawl.outcome == 'failure' && 'обход площадок' || steps.memory.outcome == 'failure' && 'сохранение данных' || steps.generate.outcome == 'failure' && 'сборка сайта' || steps.hosting.outcome == 'failure' && 'выкладка на хостинг' || steps.sync.outcome == 'failure' && 'синхронизация админки Supabase' || failure() && 'подготовка или резервная копия' || '' }}
+          STAGE: ${{ steps.crawl.outcome == 'failure' && 'обход площадок' || steps.memory.outcome == 'failure' && 'сохранение данных' || steps.generate.outcome == 'failure' && 'сборка сайта' || steps.hosting.outcome == 'failure' && 'выкладка на хостинг' || steps.sync.outcome == 'failure' && 'синхронизация админки Supabase' || job.status == 'failure' && 'подготовка или резервная копия' || '' }}
           MARKET_FAILED: ${{ steps.market.outcome == 'failure' }}
         run: |
           if [ "$MARKET_FAILED" = true ]; then ruby app/alert.rb --event "не завершён расчёт рыночных цен (Kufar / Realt.by)"; fi
