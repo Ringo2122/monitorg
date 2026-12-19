@@ -99,6 +99,10 @@ jobs:
 
   update:
     needs: gate
+    outputs:
+      before: ${{ steps.site_checkout.outputs.commit || steps.site_retry.outputs.commit }}
+      trial: ${{ steps.trial_slot.outputs.trial }}
+      snapshot: ${{ steps.trial_slot.outputs.snapshot }}
     permissions:
       contents: write
       pages: write
@@ -132,6 +136,7 @@ jobs:
         if: steps.site_checkout.outcome == 'failure'
         run: sleep 60
       - name: Репозиторий сайта (повтор)
+        id: site_retry
         if: steps.site_checkout.outcome == 'failure'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -256,3 +261,67 @@ jobs:
         run: |
           if [ "$MARKET_FAILED" = true ]; then ruby app/alert.rb --event "не завершён расчёт рыночных цен (Kufar / Realt.by)"; fi
           if [ -n "$STAGE" ]; then ruby app/alert.rb --event "ошибка на этапе — $STAGE"; fi
+
+      - name: Выбор контрольного снимка
+        if: success() && env.COLLECT == 'true' && steps.sync.outcome == 'success'
+        id: trial_slot
+        continue-on-error: true
+        timeout-minutes: 2
+        run: ruby tools/trial_slot.rb
+
+  compare_lots:
+    name: Сравнение каталога
+    needs: update
+    if: needs.update.result == 'success' && needs.update.outputs.trial != '' && needs.update.outputs.snapshot != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    continue-on-error: true
+    timeout-minutes: 45
+    env:
+      TRIAL: ${{ needs.update.outputs.trial }}
+      BEFORE: ${{ needs.update.outputs.before }}
+    steps:
+      - name: Сохранённые данные
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.update.outputs.snapshot }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: data
+      - name: Расчёт
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Ringo2122/monitorg-src
+          ref: 75b0bd64f9033971225b9640765dd57b2db43789
+          ssh-key: ${{ secrets.SRC_KEY }}
+          persist-credentials: false
+          path: engine
+          sparse-checkout: |
+            app
+            tools/compare
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with:
+          ruby-version: '3.2'
+      - name: Подготовка
+        run: |
+          set -eu
+          [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$TRIAL" =~ ^[1-5]$ ]]
+          mkdir -m 700 "$RUNNER_TEMP/compare"
+          git show "$BEFORE:data/lots.json" > "$RUNNER_TEMP/compare/before.json"
+          python3 -m venv "$RUNNER_TEMP/ci-venv"
+          "$RUNNER_TEMP/ci-venv/bin/python3" -m pip install --only-binary=:all: --no-deps Pillow==11.3.0
+          command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+      - name: Один снимок настроек и итогов
+        env:
+          SB_URL: ${{ secrets.SB_URL }}
+          SB_KEY: ${{ secrets.SB_KEY }}
+          SB_TOKEN: ${{ secrets.SB_TOKEN }}
+        run: ruby engine/tools/compare/snapshot.rb "$RUNNER_TEMP/compare/inputs.json"
+      - name: Две сборки без сети
+        run: |
+          set -eo pipefail
+          sudo unshare --net --setgid="$(id -g)" --setuid="$(id -u)" -- env -i PATH="$RUNNER_TEMP/ci-venv/bin:$PATH" LANG=C.UTF-8 python3 engine/tools/compare/replay.py "$RUNNER_TEMP/compare" "$TRIAL" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Статус контроля
+        if: failure()
+        run: echo "::warning::LOT_TRIAL_INCOMPLETE_OR_DIFF $TRIAL"
