@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  actions: read     # alert.rb смотрит, запускал ли GitHub робота по расписанию
 
 concurrency:
   group: monitor
@@ -24,9 +23,21 @@ jobs:
       SB_TOKEN: ${{ secrets.SB_TOKEN }}
       ALERT_TG_TOKEN: ${{ secrets.ALERT_TG_TOKEN }}
       ALERT_TG_CHAT: ${{ secrets.ALERT_TG_CHAT }}
-      GH_TOKEN: ${{ github.token }}   # только чтение запусков этого репозитория
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Репозиторий сайта
+        id: site_checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: |
+            app
+            tools
+      - name: Пауза перед повтором
+        if: steps.site_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Репозиторий сайта (повтор)
+        if: steps.site_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: |
             app
@@ -37,6 +48,8 @@ jobs:
           node-version: '20'
 
       - name: Код робота
+        id: source_checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Ringo2122/monitorg-src
@@ -45,6 +58,20 @@ jobs:
           sparse-checkout: |
             app
             tools
+      - name: Пауза перед повтором
+        if: steps.source_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Код робота (повтор)
+        if: steps.source_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Ringo2122/monitorg-src
+          ssh-key: ${{ secrets.SRC_KEY }}
+          path: _src
+          sparse-checkout: |
+            app
+            tools
+
       - name: Код робота на место
         run: cp -R _src/app _src/tools . && rm -rf _src
 

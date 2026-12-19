@@ -23,18 +23,31 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       collect: ${{ steps.g.outputs.collect }}
       results: ${{ steps.g.outputs.results }}
       build: ${{ steps.g.outputs.build }}
       run_id: ${{ steps.g.outputs.run_id }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Репозиторий сайта
+        id: site_checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: app     # память робота с фото не нужна — только скрипты
+      - name: Пауза перед повтором
+        if: steps.site_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Репозиторий сайта (повтор)
+        if: steps.site_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: app     # память робота с фото не нужна — только скрипты
 
       - name: Код робота
+        id: source_checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Ringo2122/monitorg-src
@@ -43,6 +56,20 @@ jobs:
           sparse-checkout: |
             app
             tools
+      - name: Пауза перед повтором
+        if: steps.source_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Код робота (повтор)
+        if: steps.source_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Ringo2122/monitorg-src
+          ssh-key: ${{ secrets.SRC_KEY }}
+          path: _src
+          sparse-checkout: |
+            app
+            tools
+
       - name: Код робота на место
         run: cp -R _src/app _src/tools . && rm -rf _src
 
@@ -95,11 +122,24 @@ jobs:
       SB_KEY: ${{ secrets.SB_KEY }}
       SB_TOKEN: ${{ secrets.SB_TOKEN }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Репозиторий сайта
+        id: site_checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - name: Пауза перед повтором
+        if: steps.site_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Репозиторий сайта (повтор)
+        if: steps.site_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
 
       - name: Код робота
+        id: source_checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Ringo2122/monitorg-src
@@ -108,6 +148,20 @@ jobs:
           sparse-checkout: |
             app
             tools
+      - name: Пауза перед повтором
+        if: steps.source_checkout.outcome == 'failure'
+        run: sleep 60
+      - name: Код робота (повтор)
+        if: steps.source_checkout.outcome == 'failure'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Ringo2122/monitorg-src
+          ssh-key: ${{ secrets.SRC_KEY }}
+          path: _src
+          sparse-checkout: |
+            app
+            tools
+
       - name: Код робота на место
         run: cp -R _src/app _src/tools . && rm -rf _src
 
