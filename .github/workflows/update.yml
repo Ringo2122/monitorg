@@ -105,6 +105,7 @@ jobs:
       snapshot: ${{ steps.trial_slot.outputs.snapshot }}
     permissions:
       contents: write
+      actions: read
       pages: write
       id-token: write
     if: needs.gate.outputs.build == 'true'
@@ -200,6 +201,31 @@ jobs:
         continue-on-error: true
         run: ruby app/market.rb && ruby app/market_realty.rb
 
+      # До git push. Публикуем только зашифрованные новые фотографии, без кода и базы.
+      - name: Подготовить резерв фотографий
+        if: env.COLLECT == 'true' || env.RESULTS == 'true'
+        id: reserve
+        continue-on-error: true
+        env:
+          MT_PHOTO_KEY: ${{ secrets.MT_PHOTO_KEY }}
+        run: node tools/reserve.cjs save
+
+      - name: Сохранить резерв на три дня
+        id: reserve_upload
+        continue-on-error: true
+        if: steps.reserve.outputs.saved == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mt-pb-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/photos.bin
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Предупредить о недоступности резерва без потери данных обхода
+        if: steps.reserve.outcome == 'failure' || steps.reserve_upload.outcome == 'failure'
+        run: echo "::warning::Резерв фото недоступен. Сохраняем данные и продолжаем обычную передачу."
+
       - name: Сохранить память
         id: memory
         if: env.COLLECT == 'true' || env.RESULTS == 'true'
@@ -221,6 +247,9 @@ jobs:
           HOSTER_KNOWN_HOSTS: ${{ secrets.HOSTER_KNOWN_HOSTS }}
           ALERT_TG_TOKEN: ${{ secrets.ALERT_TG_TOKEN }}   # сигнал «хостинг заполнен на 80%»
           ALERT_TG_CHAT: ${{ secrets.ALERT_TG_CHAT }}
+          MT_DEPLOY_MODE: ${{ vars.MT_DEPLOY_MODE || 'delta' }}
+          GH_TOKEN: ${{ github.token }}
+          MT_PHOTO_KEY: ${{ secrets.MT_PHOTO_KEY }}
         run: bash tools/hoster.sh
 
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
